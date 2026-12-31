@@ -1,0 +1,65 @@
+name: Build & Deploy Daily GK Content Feed
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "content-feed/inbox/*.md"
+      - "content-feed/manifest.json"
+      - "content-feed/packs/**"
+  schedule:
+    # Runs daily at 01:30 UTC (07:00 AM IST)
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-content-feed"
+  cancel-in-progress: true
+
+jobs:
+  build-packs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate & build daily delta packs
+        run: python3 tools/build_daily_pack.py
+
+      - name: Commit generated packs & manifest
+        run: |
+          if [ -n "$(git status --porcelain content-feed/)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add content-feed/
+            git commit -m "chore(feed): publish daily GK content pack"
+            git push
+          else
+            echo "No new content packs to commit."
+          fi
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: content-feed
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build-packs
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
